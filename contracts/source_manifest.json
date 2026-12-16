@@ -1,0 +1,16 @@
+{
+  "manifest_version": "1.0",
+  "domain": "UKCS / North Sea Wireline Well Logs",
+  "sources": [
+    {
+      "source_id": "ukcs-206-05a-3-wire",
+      "file_name": "206_05a-_3_DWL_DWL_WIRE_258276498.DLIS",
+      "well_uwi": "206/05a-3",
+      "operator": "Faroe Petroleum",
+      "field": "Fulla",
+      "url": "https://raw.githubusercontent.com/equinor/dlisio/master/python/data/206_05a-_3_DWL_DWL_WIRE_258276498.DLIS",
+      "source_portal": "NSTA UK National Data Repository (via Equinor dlisio open release)",
+      "auto_fetch": true
+    }
+  ]
+}

@@ -1,0 +1,387 @@
+{
+  "name": "pl_dlis_well_log_etl",
+  "properties": {
+    "description": "End-to-end North Sea / NSTA DLIS Well Log ETL: HTTP ingest to ADLS Gen2 raw -> Azure Function dlisio parse & Data Contract validation -> ADLS staging Parquet -> Azure SQL SCD Type 2 merge + Logic App failure alerts.",
+    "parameters": {
+      "sourceUrl": {
+        "type": "string",
+        "defaultValue": "https://raw.githubusercontent.com/equinor/dlisio/master/python/data/206_05a-_3_DWL_DWL_WIRE_258276498.DLIS"
+      },
+      "fileName": {
+        "type": "string",
+        "defaultValue": "206_05a-_3_DWL_DWL_WIRE_258276498.DLIS"
+      },
+      "wellUwi": {
+        "type": "string",
+        "defaultValue": "206/05a-3"
+      },
+      "logicAppAlertUrl": {
+        "type": "string",
+        "defaultValue": "https://prod-00.uksouth.logic.azure.com/workflows/replace-with-sas"
+      }
+    },
+    "activities": [
+      {
+        "name": "PreWarm_Dlis_Azure_Function",
+        "type": "AzureFunctionActivity",
+        "policy": {
+          "timeout": "0.00:05:00",
+          "retry": 2,
+          "retryIntervalInSeconds": 15
+        },
+        "typeProperties": {
+          "functionName": "health_warmup",
+          "method": "GET"
+        },
+        "linkedServiceName": {
+          "referenceName": "ls_azure_function_dlis",
+          "type": "LinkedServiceReference"
+        }
+      },
+      {
+        "name": "Lookup_Ingested_File_Manifest",
+        "type": "Lookup",
+        "policy": {
+          "timeout": "0.00:05:00",
+          "retry": 2,
+          "retryIntervalInSeconds": 15
+        },
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderQuery": "SELECT COUNT(*) AS already_loaded FROM dbo.etl_file_manifest WHERE source_file_name = '@{pipeline().parameters.fileName}' AND status = 'SUCCEEDED';"
+          },
+          "dataset": {
+            "referenceName": "ds_azuresql_generic",
+            "type": "DatasetReference"
+          },
+          "firstRowOnly": true
+        }
+      },
+      {
+        "name": "If_Net_New_DLIS_File",
+        "type": "IfCondition",
+        "dependsOn": [
+          {
+            "activity": "PreWarm_Dlis_Azure_Function",
+            "dependencyConditions": ["Succeeded"]
+          },
+          {
+            "activity": "Lookup_Ingested_File_Manifest",
+            "dependencyConditions": ["Succeeded"]
+          }
+        ],
+        "typeProperties": {
+          "expression": {
+            "value": "@equals(activity('Lookup_Ingested_File_Manifest').output.firstRow.already_loaded, 0)",
+            "type": "Expression"
+          },
+          "ifTrueActivities": [
+            {
+              "name": "Copy_NSTA_HTTP_To_ADLS_Raw",
+              "type": "Copy",
+              "policy": {
+                "timeout": "0.00:15:00",
+                "retry": 3,
+                "retryIntervalInSeconds": 30
+              },
+              "typeProperties": {
+                "source": {
+                  "type": "BinarySource",
+                  "storeSettings": {
+                    "type": "HttpReadSettings",
+                    "requestMethod": "GET"
+                  }
+                },
+                "sink": {
+                  "type": "BinarySink",
+                  "storeSettings": {
+                    "type": "AzureBlobFSWriteSettings"
+                  }
+                }
+              },
+              "inputs": [
+                {
+                  "referenceName": "ds_http_nsta_dlis_binary",
+                  "type": "DatasetReference",
+                  "parameters": {
+                    "fileUrl": "@pipeline().parameters.sourceUrl"
+                  }
+                }
+              ],
+              "outputs": [
+                {
+                  "referenceName": "ds_adls_raw_dlis",
+                  "type": "DatasetReference",
+                  "parameters": {
+                    "fileName": "@pipeline().parameters.fileName"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Invoke_Dlis_Parser_And_Contract_Validator",
+              "type": "AzureFunctionActivity",
+              "dependsOn": [
+                {
+                  "activity": "Copy_NSTA_HTTP_To_ADLS_Raw",
+                  "dependencyConditions": ["Succeeded"]
+                }
+              ],
+              "policy": {
+                "timeout": "0.00:15:00",
+                "retry": 2,
+                "retryIntervalInSeconds": 30
+              },
+              "typeProperties": {
+                "functionName": "parse_dlis",
+                "method": "POST",
+                "body": {
+                  "value": "@json(concat('{\"raw_container\":\"raw\",\"raw_blob_path\":\"', pipeline().parameters.fileName, '\",\"staging_container\":\"staging\",\"quarantine_container\":\"quarantine\"}'))",
+                  "type": "Expression"
+                }
+              },
+              "linkedServiceName": {
+                "referenceName": "ls_azure_function_dlis",
+                "type": "LinkedServiceReference"
+              }
+            },
+            {
+              "name": "Copy_Staging_Well_Metadata_To_SQL",
+              "type": "Copy",
+              "dependsOn": [
+                {
+                  "activity": "Invoke_Dlis_Parser_And_Contract_Validator",
+                  "dependencyConditions": ["Succeeded"]
+                }
+              ],
+              "policy": {
+                "timeout": "0.00:10:00",
+                "retry": 2,
+                "retryIntervalInSeconds": 20
+              },
+              "typeProperties": {
+                "source": {
+                  "type": "DelimitedTextSource",
+                  "storeSettings": {
+                    "type": "AzureBlobFSReadSettings",
+                    "recursive": false
+                  }
+                },
+                "sink": {
+                  "type": "AzureSqlSink",
+                  "writeBehavior": "insert",
+                  "sqlWriterUseTableLock": true
+                },
+                "enableStaging": false
+              },
+              "inputs": [
+                {
+                  "referenceName": "ds_adls_staging_csv",
+                  "type": "DatasetReference",
+                  "parameters": {
+                    "folderPath": "@activity('Invoke_Dlis_Parser_And_Contract_Validator').output.staging_prefix",
+                    "fileName": "well_metadata.csv"
+                  }
+                }
+              ],
+              "outputs": [
+                {
+                  "referenceName": "ds_azuresql_stg_well_metadata",
+                  "type": "DatasetReference"
+                }
+              ]
+            },
+            {
+              "name": "Copy_Staging_Channels_To_SQL",
+              "type": "Copy",
+              "dependsOn": [
+                {
+                  "activity": "Invoke_Dlis_Parser_And_Contract_Validator",
+                  "dependencyConditions": ["Succeeded"]
+                }
+              ],
+              "policy": {
+                "timeout": "0.00:10:00",
+                "retry": 2,
+                "retryIntervalInSeconds": 20
+              },
+              "typeProperties": {
+                "source": {
+                  "type": "ParquetSource"
+                },
+                "sink": {
+                  "type": "AzureSqlSink",
+                  "writeBehavior": "insert",
+                  "sqlWriterUseTableLock": true
+                }
+              },
+              "inputs": [
+                {
+                  "referenceName": "ds_adls_staging_parquet",
+                  "type": "DatasetReference",
+                  "parameters": {
+                    "folderPath": "@activity('Invoke_Dlis_Parser_And_Contract_Validator').output.staging_prefix",
+                    "fileName": "log_channels.parquet"
+                  }
+                }
+              ],
+              "outputs": [
+                {
+                  "referenceName": "ds_azuresql_stg_log_channels",
+                  "type": "DatasetReference"
+                }
+              ]
+            },
+            {
+              "name": "Copy_Staging_Readings_To_SQL",
+              "type": "Copy",
+              "dependsOn": [
+                {
+                  "activity": "Invoke_Dlis_Parser_And_Contract_Validator",
+                  "dependencyConditions": ["Succeeded"]
+                }
+              ],
+              "policy": {
+                "timeout": "0.00:20:00",
+                "retry": 2,
+                "retryIntervalInSeconds": 20
+              },
+              "typeProperties": {
+                "source": {
+                  "type": "ParquetSource"
+                },
+                "sink": {
+                  "type": "AzureSqlSink",
+                  "writeBehavior": "insert",
+                  "sqlWriterUseTableLock": true
+                }
+              },
+              "inputs": [
+                {
+                  "referenceName": "ds_adls_staging_parquet",
+                  "type": "DatasetReference",
+                  "parameters": {
+                    "folderPath": "@activity('Invoke_Dlis_Parser_And_Contract_Validator').output.staging_prefix",
+                    "fileName": "log_readings.parquet"
+                  }
+                }
+              ],
+              "outputs": [
+                {
+                  "referenceName": "ds_azuresql_stg_log_readings",
+                  "type": "DatasetReference"
+                }
+              ]
+            },
+            {
+              "name": "Execute_SCD2_Merge_Well_Metadata",
+              "type": "SqlServerStoredProcedure",
+              "dependsOn": [
+                {
+                  "activity": "Copy_Staging_Well_Metadata_To_SQL",
+                  "dependencyConditions": ["Succeeded"]
+                }
+              ],
+              "typeProperties": {
+                "storedProcedureName": "dbo.usp_merge_well_metadata_scd2"
+              },
+              "linkedServiceName": {
+                "referenceName": "ls_azuresql_dlis",
+                "type": "LinkedServiceReference"
+              }
+            },
+            {
+              "name": "Execute_Load_Channels_And_Readings",
+              "type": "SqlServerStoredProcedure",
+              "dependsOn": [
+                {
+                  "activity": "Execute_SCD2_Merge_Well_Metadata",
+                  "dependencyConditions": ["Succeeded"]
+                },
+                {
+                  "activity": "Copy_Staging_Channels_To_SQL",
+                  "dependencyConditions": ["Succeeded"]
+                },
+                {
+                  "activity": "Copy_Staging_Readings_To_SQL",
+                  "dependencyConditions": ["Succeeded"]
+                }
+              ],
+              "typeProperties": {
+                "storedProcedureName": "dbo.usp_load_channels_and_readings"
+              },
+              "linkedServiceName": {
+                "referenceName": "ls_azuresql_dlis",
+                "type": "LinkedServiceReference"
+              }
+            },
+            {
+              "name": "Record_Ingested_File_Manifest",
+              "type": "SqlServerStoredProcedure",
+              "dependsOn": [
+                {
+                  "activity": "Execute_Load_Channels_And_Readings",
+                  "dependencyConditions": ["Succeeded"]
+                }
+              ],
+              "typeProperties": {
+                "storedProcedureName": "dbo.usp_record_file_manifest",
+                "storedProcedureParameters": {
+                  "source_file_hash": {
+                    "value": "@activity('Invoke_Dlis_Parser_And_Contract_Validator').output.file_hash",
+                    "type": "String"
+                  },
+                  "source_file_name": {
+                    "value": "@pipeline().parameters.fileName",
+                    "type": "String"
+                  },
+                  "well_uwi": {
+                    "value": "@pipeline().parameters.wellUwi",
+                    "type": "String"
+                  },
+                  "status": {
+                    "value": "SUCCEEDED",
+                    "type": "String"
+                  },
+                  "adf_run_id": {
+                    "value": "@pipeline().RunId",
+                    "type": "String"
+                  }
+                }
+              },
+              "linkedServiceName": {
+                "referenceName": "ls_azuresql_dlis",
+                "type": "LinkedServiceReference"
+              }
+            },
+            {
+              "name": "Send_LogicApp_Failure_Alert",
+              "type": "WebActivity",
+              "dependsOn": [
+                {
+                  "activity": "Invoke_Dlis_Parser_And_Contract_Validator",
+                  "dependencyConditions": ["Failed"]
+                }
+              ],
+              "typeProperties": {
+                "method": "POST",
+                "url": {
+                  "value": "@pipeline().parameters.logicAppAlertUrl",
+                  "type": "Expression"
+                },
+                "headers": {
+                  "Content-Type": "application/json"
+                },
+                "body": {
+                  "value": "@json(concat('{\"pipelineName\":\"', pipeline().Pipeline, '\",\"runId\":\"', pipeline().RunId, '\",\"fileName\":\"', pipeline().parameters.fileName, '\",\"errorMessage\":\"DLIS parsing or data contract validation failed. File routed to ADLS quarantine.\"}'))",
+                  "type": "Expression"
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

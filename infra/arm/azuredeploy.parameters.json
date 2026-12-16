@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "projectPrefix": {
+      "value": "dlisetl"
+    },
+    "location": {
+      "value": "ukwest"
+    },
+    "sqlAdminLogin": {
+      "value": "dlisadmin"
+    },
+    "sqlAdminPassword": {
+      "value": "CHANGE_ME_STRONG_PASSWORD_123!"
+    },
+    "alertEmail": {
+      "value": "alerts@example.com"
+    }
+  }
+}

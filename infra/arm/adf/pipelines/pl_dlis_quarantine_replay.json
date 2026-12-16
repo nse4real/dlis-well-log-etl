@@ -1,0 +1,34 @@
+{
+  "name": "pl_dlis_quarantine_replay",
+  "properties": {
+    "description": "Replays dead-lettered DLIS files from ADLS Gen2 quarantine/ after contract or vendor header remediation.",
+    "parameters": {
+      "quarantineBlobPath": {
+        "type": "string"
+      }
+    },
+    "activities": [
+      {
+        "name": "Replay_Dlis_From_Quarantine",
+        "type": "AzureFunctionActivity",
+        "policy": {
+          "timeout": "0.00:15:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 30
+        },
+        "typeProperties": {
+          "functionName": "parse_dlis",
+          "method": "POST",
+          "body": {
+            "value": "@json(concat('{\"raw_container\":\"quarantine\",\"raw_blob_path\":\"', pipeline().parameters.quarantineBlobPath, '\",\"staging_container\":\"staging\",\"quarantine_container\":\"quarantine\"}'))",
+            "type": "Expression"
+          }
+        },
+        "linkedServiceName": {
+          "referenceName": "ls_azure_function_dlis",
+          "type": "LinkedServiceReference"
+        }
+      }
+    ]
+  }
+}

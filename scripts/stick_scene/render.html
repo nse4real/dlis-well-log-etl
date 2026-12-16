@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>DLIS Stick Scene Renderer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #ffffff;
+      font-family: 'Balsamiq Sans', system-ui, sans-serif;
+    }
+    #grid {
+      display: grid;
+      grid-template-columns: repeat(var(--cols, 4), var(--fw, 560px));
+      gap: 0;
+      width: max-content;
+      background: #ffffff;
+    }
+    .tile {
+      width: var(--fw, 560px);
+      height: var(--fh, 240px);
+      background-color: #ffffff;
+      background-image: radial-gradient(#e6e6e6 1px, transparent 1.2px);
+      background-size: 14px 14px;
+      border: 1px solid #eceff4;
+      position: relative;
+      overflow: hidden;
+    }
+    .tile--borderless {
+      border: none;
+    }
+    .tag {
+      position: absolute;
+      left: 8px;
+      top: 6px;
+      font: 600 11px/1 ui-monospace, monospace;
+      color: #6b7280;
+      z-index: 3;
+    }
+    stick-scene {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div id="grid"></div>
+  <script src="stick.js"></script>
+  <script src="dlis_etl_scene.js"></script>
+  <script>
+    const q = new URLSearchParams(location.search);
+    const cols = Number(q.get('cols') || 4);
+    const fw = Number(q.get('fw') || 560);
+    const fh = Number(q.get('fh') || 240);
+    const borderless = q.get('sheet') !== '1';
+    const specs = (q.get('frames') || 'idle:0,s:0.8,s:1.6,s:2.4,s:3.1,s:3.8,s:4.6,s:5.9').split(',');
+
+    const grid = document.getElementById('grid');
+    grid.style.setProperty('--cols', String(cols));
+    grid.style.setProperty('--fw', fw + 'px');
+    grid.style.setProperty('--fh', fh + 'px');
+
+    const dur = window.STICK.SCENES['dlis-etl'].dur;
+
+    for (const raw of specs) {
+      const tile = document.createElement('div');
+      tile.className = borderless ? 'tile tile--borderless' : 'tile';
+      if (!borderless) {
+        const tag = document.createElement('span');
+        tag.className = 'tag';
+        tag.textContent = raw;
+        tile.appendChild(tag);
+      }
+      const el = document.createElement('stick-scene');
+      el.setAttribute('scene', 'dlis-etl');
+      el.setAttribute('play', 'idle');
+      el.setAttribute('no-font', '');
+      tile.appendChild(el);
+      grid.appendChild(tile);
+
+      const [mode, valStr] = raw.split(':');
+      const val = Number(valStr || 0);
+      if (mode === 'idle') {
+        window.STICK.at(el, { idle: val });
+      } else if (mode === 's') {
+        window.STICK.at(el, { u: Math.max(0, Math.min(1, val / dur)), t: val });
+      } else {
+        window.STICK.at(el, { u: val, t: val * dur });
+      }
+    }
+    document.body.setAttribute('data-ready', '1');
+  </script>
+</body>
+</html>

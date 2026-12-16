@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1" />
+  <title>DLIS Well Log ETL Architecture</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --paper: #f7f9fc;
+      --paper-2: #eff3f8;
+      --paper-3: #e6ecf4;
+      --card: #ffffff;
+      --ink: #192136;
+      --ink-2: #3a465f;
+      --muted: #5e6b85;
+      --rule: #d6deeb;
+      --rule-strong: #bcc7da;
+      --accent: #1d4ed8;
+      --accent-soft: #eef4ff;
+      --accent-line: rgba(29, 78, 216, 0.38);
+      --graphite: #192033;
+      --graphite-2: #232c45;
+      --graphite-ink: #edf1f8;
+      --graphite-muted: #98a4be;
+      --emerald: #047857;
+      --emerald-soft: #ecfdf5;
+      --crimson: #b91c1c;
+      --crimson-soft: #fef2f2;
+      --font-display: "Familjen Grotesk", "Segoe UI", system-ui, sans-serif;
+      --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+      --shadow-card: 0 1px 2px rgba(25, 33, 54, 0.05), 0 6px 16px -10px rgba(25, 33, 54, 0.12);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--font-body);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .canvas {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      padding: 56px 76px 46px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: var(--paper);
+    }
+
+    /* Taste-Skill fading dot matrix ground */
+    .canvas::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background-image: radial-gradient(circle, rgba(25, 33, 54, 0.14) 1px, transparent 1.25px);
+      background-size: 20px 20px;
+      -webkit-mask-image: radial-gradient(ellipse 76% 74% at 50% 52%, #000 35%, transparent 100%);
+      mask-image: radial-gradient(ellipse 76% 74% at 50% 52%, #000 35%, transparent 100%);
+    }
+
+    /* Header: clean display title + factual lead, zero eyebrows/pills */
+    .header {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .header h1 {
+      font-family: var(--font-display);
+      font-size: 42px;
+      font-weight: 600;
+      line-height: 1.04;
+      letter-spacing: -0.028em;
+      color: var(--ink);
+    }
+
+    .header p {
+      margin-top: 8px;
+      font-size: 18px;
+      color: var(--ink-2);
+      font-weight: 400;
+    }
+
+    .header-meta {
+      text-align: right;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+
+    .header-meta strong {
+      color: var(--ink);
+      font-weight: 500;
+    }
+
+    /* Main diagram stage */
+    .stage {
+      position: relative;
+      z-index: 2;
+      width: 1768px;
+      height: 750px;
+    }
+
+    .wires {
+      position: absolute;
+      inset: 0;
+      width: 1768px;
+      height: 750px;
+      overflow: visible;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .wire {
+      fill: none;
+      stroke: var(--rule-strong);
+      stroke-width: 1.75px;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .wire-primary {
+      stroke: var(--accent);
+      stroke-width: 2px;
+    }
+
+    .wire-alert {
+      stroke: #dc2626;
+      stroke-width: 1.75px;
+      stroke-dasharray: 5 5;
+    }
+
+    .port {
+      fill: var(--card);
+      stroke: var(--accent);
+      stroke-width: 2px;
+    }
+
+    .port-muted {
+      fill: var(--card);
+      stroke: var(--rule-strong);
+      stroke-width: 1.75px;
+    }
+
+    .port-alert {
+      fill: var(--card);
+      stroke: #dc2626;
+      stroke-width: 1.75px;
+    }
+
+    .edge-tag {
+      position: absolute;
+      z-index: 3;
+      background: var(--paper);
+      padding: 3px 9px;
+      border: 1px solid var(--rule);
+      border-radius: 5px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-2);
+      white-space: nowrap;
+    }
+
+    .edge-tag--accent {
+      border-color: var(--accent-line);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .edge-tag--alert {
+      border-color: rgba(185, 28, 28, 0.28);
+      background: var(--crimson-soft);
+      color: var(--crimson);
+    }
+
+    /* Cut opposite-corner Cobalt cards */
+    .node {
+      position: absolute;
+      z-index: 2;
+      background: var(--card);
+      border: 1px solid var(--rule);
+      border-radius: 16px 4px 16px 4px;
+      box-shadow: var(--shadow-card);
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    @supports (corner-shape: bevel) {
+      .node { corner-shape: bevel round bevel round; }
+    }
+
+    .node--accent {
+      border-color: var(--accent-line);
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.08), var(--shadow-card);
+    }
+
+    .node--graphite {
+      background: var(--graphite);
+      border-color: #2b3552;
+      color: var(--graphite-ink);
+    }
+
+    .node-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .node--graphite .node-head {
+      border-bottom-color: #2e3857;
+    }
+
+    .node-title {
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    .node--graphite .node-title {
+      color: var(--graphite-ink);
+    }
+
+    .node-idx {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .node--accent .node-idx {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .node--graphite .node-idx {
+      color: #8ea9ff;
+    }
+
+    .node-sub {
+      margin-top: 10px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--accent);
+    }
+
+    .node--graphite .node-sub {
+      color: #93c5fd;
+    }
+
+    /* Hairline ruled specification list inside nodes (zero nested cards) */
+    .spec-list {
+      margin-top: 10px;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .spec-list li {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 14px;
+      padding: 8px 0;
+      border-top: 1px solid var(--paper-3);
+      font-size: 15px;
+      line-height: 1.35;
+      color: var(--ink-2);
+    }
+
+    .spec-list li:first-child {
+      border-top: none;
+    }
+
+    .node--graphite .spec-list li {
+      border-top-color: #27314d;
+      color: #cbd5e1;
+    }
+
+    .spec-key {
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .node--graphite .spec-key {
+      color: var(--graphite-ink);
+    }
+
+    .spec-val {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--muted);
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .node--graphite .spec-val {
+      color: var(--graphite-muted);
+    }
+
+    .status-ok { color: var(--emerald); font-weight: 500; }
+    .status-alert { color: var(--crimson); font-weight: 500; }
+
+    /* Telemetry proof ledger at bottom-left */
+    .proof-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px 20px;
+      margin-top: 12px;
+    }
+
+    .metric {
+      border-top: 1px solid #2b3552;
+      padding-top: 8px;
+    }
+
+    .metric-label {
+      font-size: 13px;
+      color: var(--graphite-muted);
+    }
+
+    .metric-num {
+      margin-top: 2px;
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      color: var(--graphite-ink);
+    }
+
+    .metric-num--ok { color: #6ee7b7; }
+
+    /* Footer line */
+    .footer {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 16px;
+      border-top: 1px solid var(--rule);
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .footer code {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--ink-2);
+    }
+  </style>
+</head>
+<body>
+  <main class="canvas">
+    <header class="header">
+      <div>
+        <h1>North Sea DLIS well log ETL pipeline on Azure</h1>
+        <p>Binary RP66 v1 wireline ingestion, YAML contract enforcement, ADLS Gen2 Parquet staging, and SCD Type 2 SQL warehousing.</p>
+      </div>
+      <div class="header-meta">
+        <div><strong>Region:</strong> ukwest</div>
+        <div><strong>Target:</strong> UKCS Well 206/05a-3</div>
+      </div>
+    </header>
+
+    <section class="stage">
+      <!-- Orthogonal Taste-Skill connectors & ports -->
+      <svg class="wires" viewBox="0 0 1768 750">
+        <defs>
+          <marker id="arr-accent" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+            <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#1d4ed8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </marker>
+          <marker id="arr-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+            <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#8594ae" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </marker>
+          <marker id="arr-alert" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+            <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#dc2626" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </marker>
+        </defs>
+
+        <!-- 1. Source -> 2. ADF -->
+        <path class="wire wire-primary" d="M 332 145 L 406 145" marker-end="url(#arr-accent)" />
+        <circle class="port" cx="332" cy="145" r="4" />
+
+        <!-- 2. ADF -> 3. ADLS Gen2 -->
+        <path class="wire wire-primary" d="M 812 145 L 886 145" marker-end="url(#arr-accent)" />
+        <circle class="port" cx="812" cy="145" r="4" />
+
+        <!-- 3. ADLS Gen2 -> 5. Azure SQL -->
+        <path class="wire wire-primary" d="M 1292 145 L 1366 145" marker-end="url(#arr-accent)" />
+        <circle class="port" cx="1292" cy="145" r="4" />
+
+        <!-- 2. ADF -> 4. Azure Function trigger cleanly routed in corridor x=590..702 -->
+        <path class="wire wire-primary" d="M 646 296 L 646 446 L 696 446" marker-end="url(#arr-accent)" />
+        <circle class="port" cx="646" cy="296" r="4" />
+
+        <!-- 3. ADLS raw -> 4. Azure Function read, and Function -> ADLS staging writeback -->
+        <path class="wire" d="M 1030 330 L 1030 378" marker-end="url(#arr-muted)" />
+        <circle class="port-muted" cx="1030" cy="330" r="4" />
+
+        <path class="wire wire-primary" d="M 1110 382 L 1110 334" marker-end="url(#arr-accent)" />
+        <circle class="port" cx="1110" cy="382" r="4" />
+
+        <!-- 4. Azure Function quarantine / HTTP 422 -> 6. Observability & Replay -->
+        <path class="wire wire-alert" d="M 1236 530 L 1366 530" marker-end="url(#arr-alert)" />
+        <circle class="port-alert" cx="1236" cy="530" r="4" />
+
+        <!-- 6. Replay -> 2. ADF (clean bottom loop? No, keep right side clean vertical return to SQL manifest / ADF) -->
+        <path class="wire" d="M 1568 416 L 1568 334" marker-end="url(#arr-muted)" />
+        <circle class="port-muted" cx="1568" cy="416" r="4" />
+      </svg>
+
+      <!-- Node 2 -> 4 orthogonal elbow in x=590..702 corridor -->
+      <div class="edge-tag edge-tag--accent" style="left: 556px; top: 332px;">/health_warmup + /parse_dlis</div>
+      <div class="edge-tag" style="left: 938px; top: 342px;">.DLIS</div>
+      <div class="edge-tag edge-tag--accent" style="left: 1122px; top: 342px;">Parquet</div>
+      <div class="edge-tag edge-tag--alert" style="left: 1252px; top: 498px;">HTTP 422</div>
+
+      <!-- Node 1: NSTA / UKCS Portal -->
+      <article class="node" style="left: 0; top: 24px; width: 332px; height: 272px;">
+        <div>
+          <div class="node-head">
+            <h2 class="node-title">NSTA Open Data</h2>
+            <span class="node-idx">01</span>
+          </div>
+          <div class="node-sub">source_manifest.json</div>
+          <ul class="spec-list">
+            <li><span class="spec-key">Format</span><span class="spec-val">Binary RP66 v1 (.DLIS)</span></li>
+            <li><span class="spec-key">Well UWI</span><span class="spec-val">UKCS 206/05a-3</span></li>
+            <li><span class="spec-key">Operator</span><span class="spec-val">Faroe Petroleum (Fulla)</span></li>
+            <li><span class="spec-key">Artifact size</span><span class="spec-val">540,372 bytes</span></li>
+          </ul>
+        </div>
+      </article>
+
+      <!-- Node 2: Azure Data Factory -->
+      <article class="node" style="left: 410px; top: 24px; width: 402px; height: 272px;">
+        <div>
+          <div class="node-head">
+            <h2 class="node-title">Azure Data Factory</h2>
+            <span class="node-idx">02</span>
+          </div>
+          <div class="node-sub">pl_dlis_well_log_etl</div>
+          <ul class="spec-list">
+            <li><span class="spec-key">Pre-warm check</span><span class="spec-val">GET /api/health_warmup</span></li>
+            <li><span class="spec-key">Incremental lookup</span><span class="spec-val">SHA-256 manifest gate</span></li>
+            <li><span class="spec-key">Binary transfer</span><span class="spec-val">HTTP Copy → raw/ (3x retry)</span></li>
+            <li><span class="spec-key">SQL merge chain</span><span class="spec-val">Copy Parquet + SCD2 procs</span></li>
+          </ul>
+        </div>
+      </article>
+
+      <!-- Node 3: ADLS Gen2 (single ruled ledger card, no nested boxes) -->
+      <article class="node" style="left: 890px; top: 24px; width: 402px; height: 306px;">
+        <div>
+          <div class="node-head">
+            <h2 class="node-title">ADLS Gen2 (HNS)</h2>
+            <span class="node-idx">03</span>
+          </div>
+          <div class="node-sub">dlisetladlsn7m2uz</div>
+          <ul class="spec-list">
+            <li><span class="spec-key">raw/</span><span class="spec-val">Immutable binary .DLIS</span></li>
+            <li><span class="spec-key">staging/</span><span class="spec-val">5 Snappy Parquet tables</span></li>
+            <li><span class="spec-key status-alert">quarantine/</span><span class="spec-val">Malformed .DLIS + .error.json</span></li>
+            <li><span class="spec-key">Schema lock</span><span class="spec-val">pyarrow.Schema checked</span></li>
+            <li><span class="spec-key">Replay pipeline</span><span class="spec-val">pl_dlis_quarantine_replay</span></li>
+          </ul>
+        </div>
+      </article>
+
+      <!-- Node 5: Azure SQL Database -->
+      <article class="node" style="left: 1370px; top: 24px; width: 398px; height: 306px;">
+        <div>
+          <div class="node-head">
+            <h2 class="node-title">Azure SQL Database</h2>
+            <span class="node-idx">05</span>
+          </div>
+          <div class="node-sub">dlis_well_logs</div>
+          <ul class="spec-list">
+            <li><span class="spec-key">dbo.well_metadata</span><span class="spec-val">SCD Type 2 history</span></li>
+            <li><span class="spec-key">dbo.log_channels</span><span class="spec-val">47 normalized curves</span></li>
+            <li><span class="spec-key">dbo.log_readings</span><span class="spec-val">102,627 depth rows</span></li>
+            <li><span class="spec-key">dbo.etl_file_manifest</span><span class="spec-val">SHA-256 deduplication</span></li>
+            <li><span class="spec-key">dbo.quality_alerts</span><span class="spec-val">Contract & drift log</span></li>
+          </ul>
+        </div>
+      </article>
+
+      <!-- Node 4: Python 3.11 Azure Function (highlighted Focal Cobalt Card) -->
+      <article class="node node--accent" style="left: 702px; top: 382px; width: 534px; height: 344px;">
+        <div>
+          <div class="node-head">
+            <h2 class="node-title">Python 3.11 Function &amp; Contract Gate</h2>
+            <span class="node-idx">04</span>
+          </div>
+          <div class="node-sub">POST /api/parse_dlis (Equinor dlisio + YAML contract)</div>
+          <ul class="spec-list">
+            <li><span class="spec-key">Multi-frame RP66 decode</span><span class="spec-val">Frames 2000T &amp; 800T</span></li>
+            <li><span class="spec-key">Depth unit normalization</span><span class="spec-val">0.1 in / ft → meters</span></li>
+            <li><span class="spec-key">Curve &amp; sentinel rules</span><span class="spec-val">PWLS map, -999.25 → NaN</span></li>
+            <li><span class="spec-key">Contract validation</span><span class="spec-val">well_log_contract.yaml</span></li>
+            <li><span class="spec-key">Schema drift halt</span><span class="spec-val status-ok">Column &amp; dtype gate</span></li>
+          </ul>
+        </div>
+      </article>
+
+      <!-- Node 6: Observability & CI/CD -->
+      <article class="node" style="left: 1370px; top: 416px; width: 398px; height: 310px;">
+        <div>
+          <div class="node-head">
+            <h2 class="node-title">Monitor, Alerting &amp; IaC</h2>
+            <span class="node-idx">06</span>
+          </div>
+          <div class="node-sub">Application Insights + Logic App + ARM</div>
+          <ul class="spec-list">
+            <li><span class="spec-key">Structured telemetry</span><span class="spec-val">file, frame, error_type</span></li>
+            <li><span class="spec-key">Failure email alert</span><span class="spec-val">Logic App on HTTP 422</span></li>
+            <li><span class="spec-key">IaC templates</span><span class="spec-val">azuredeploy + ADF ARM</span></li>
+            <li><span class="spec-key">CI quality gate</span><span class="spec-val">ruff, mypy, 18 pytest</span></li>
+          </ul>
+        </div>
+      </article>
+
+      <!-- Verified Production Run Ledger (Cobalt Graphite surface) -->
+      <article class="node node--graphite" style="left: 0; top: 382px; width: 590px; height: 344px;">
+        <div>
+          <div class="node-head">
+            <h2 class="node-title">Verified Azure run telemetry</h2>
+            <span class="node-idx">run 7d448d10</span>
+          </div>
+          <div class="node-sub">206_05a-_3_DWL_DWL_WIRE_258276498.DLIS</div>
+          <div class="proof-grid">
+            <div class="metric">
+              <div class="metric-label">Activities Green</div>
+              <div class="metric-num metric-num--ok">11 / 11</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Channels Normalized</div>
+              <div class="metric-num">47</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Depth Readings</div>
+              <div class="metric-num">102,627</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Measured Depth</div>
+              <div class="metric-num">2165.6–2269.0m</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Critical Breaches</div>
+              <div class="metric-num metric-num--ok">0</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Quarantine Test</div>
+              <div class="metric-num">HTTP 422</div>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <footer class="footer">
+      <div><code>github.com/nse4real/dlis-well-log-etl</code></div>
+      <div>Senam Udoh, Azure Data Engineering</div>
+    </footer>
+  </main>
+</body>
+</html>

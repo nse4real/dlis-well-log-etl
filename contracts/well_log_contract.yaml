@@ -1,0 +1,162 @@
+# Data Contract for North Sea / NSTA Wireline DLIS Well Log ETL Pipeline
+contract_version: "1.1.0"
+owner: "Petroleum Data Engineering"
+standard: "API RP66 v1 / Energistics PWLS v3"
+
+schema_baselines:
+  well_metadata:
+    expected_columns:
+      - well_uwi
+      - well_name
+      - operator
+      - field
+      - location
+      - source_file_name
+      - source_file_hash
+      - logical_file_id
+      - ingested_at_utc
+    expected_column_count: 9
+  log_channels:
+    expected_columns:
+      - channel_id
+      - well_uwi
+      - frame_name
+      - channel_name
+      - canonical_name
+      - long_name
+      - unit
+      - start_depth
+      - stop_depth
+      - depth_unit
+      - data_type
+      - dimension
+      - null_value
+      - sample_count
+      - valid_count
+      - completeness_pct
+    expected_column_count: 16
+  log_readings:
+    expected_columns:
+      - channel_id
+      - well_uwi
+      - frame_name
+      - measured_depth
+      - value
+      - is_null_sentinel
+    expected_column_count: 6
+
+depth_rules:
+  min_measured_depth_m: -50.0
+  max_measured_depth_m: 12000.0
+  require_monotonic_or_valid_span: true
+  allowed_depth_units:
+    - "m"
+    - "M"
+    - "ft"
+    - "FT"
+    - "0.1 in"
+    - "in"
+    - ""
+
+null_sentinels:
+  - -999.25
+  - -999.0
+  - -9999.25
+
+# PWLS-inspired canonical mnemonic mapping and physical validation rules
+channels:
+  DEPT:
+    aliases: ["TDEP", "DEPT", "DEPTH", "MD"]
+    allowed_units: ["m", "M", "ft", "FT", "0.1 in", "in", ""]
+    min_value: -50.0
+    max_value: 12000.0
+    min_completeness_pct: 95.0
+    severity_on_unit_mismatch: "WARNING"
+    severity_on_range_breach: "CRITICAL"
+    severity_on_completeness_breach: "CRITICAL"
+
+  GR:
+    aliases: ["GR", "SGR", "CGR", "GR_EDTC", "HCGR", "ECGR"]
+    allowed_units: ["gAPI", "GAPI", "API", "api", ""]
+    min_value: 0.0
+    max_value: 600.0
+    min_completeness_pct: 50.0
+    severity_on_unit_mismatch: "WARNING"
+    severity_on_range_breach: "WARNING"
+    severity_on_completeness_breach: "WARNING"
+
+  CALI:
+    aliases: ["CALI", "HCAL", "CAL", "CALS", "CALX", "CALY"]
+    allowed_units: ["in", "IN", "mm", "cm", "m", ""]
+    min_value: 2.0
+    max_value: 400.0
+    min_completeness_pct: 40.0
+    severity_on_unit_mismatch: "WARNING"
+    severity_on_range_breach: "WARNING"
+    severity_on_completeness_breach: "WARNING"
+
+  RHOB:
+    aliases: ["RHOB", "RHOZ", "DEN", "ZDEN"]
+    allowed_units: ["g/cm3", "G/CM3", "g/cc", "kg/m3", ""]
+    min_value: 0.5
+    max_value: 4.5
+    min_completeness_pct: 40.0
+    severity_on_unit_mismatch: "WARNING"
+    severity_on_range_breach: "WARNING"
+    severity_on_completeness_breach: "WARNING"
+
+  NPHI:
+    aliases: ["NPHI", "TNPH", "NPOR", "CNPOR", "PHIN"]
+    allowed_units: ["v/v", "V/V", "pu", "PU", "%", "frac", "m3/m3", ""]
+    min_value: -0.15
+    max_value: 100.0
+    min_completeness_pct: 40.0
+    severity_on_unit_mismatch: "WARNING"
+    severity_on_range_breach: "WARNING"
+    severity_on_completeness_breach: "WARNING"
+
+  DT:
+    aliases: ["DT", "DTC", "DTCO", "AC", "SONIC"]
+    allowed_units: ["us/ft", "US/FT", "us/m", "US/M", ""]
+    min_value: 20.0
+    max_value: 600.0
+    min_completeness_pct: 40.0
+    severity_on_unit_mismatch: "WARNING"
+    severity_on_range_breach: "WARNING"
+    severity_on_completeness_breach: "WARNING"
+
+  RT:
+    aliases: ["RT", "ILD", "LLD", "AT90", "HDRS", "RESD", "RES"]
+    allowed_units: ["ohm.m", "OHMM", "ohmm", "ohm-m", ""]
+    min_value: 0.001
+    max_value: 100000.0
+    min_completeness_pct: 40.0
+    severity_on_unit_mismatch: "WARNING"
+    severity_on_range_breach: "WARNING"
+    severity_on_completeness_breach: "WARNING"
+
+  SP:
+    aliases: ["SP", "SPS"]
+    allowed_units: ["mV", "MV", "V", ""]
+    min_value: -1000.0
+    max_value: 1000.0
+    min_completeness_pct: 25.0
+    severity_on_unit_mismatch: "WARNING"
+    severity_on_range_breach: "WARNING"
+    severity_on_completeness_breach: "WARNING"
+
+  BS:
+    aliases: ["BS", "BIT"]
+    allowed_units: ["in", "IN", "mm", ""]
+    min_value: 1.0
+    max_value: 50.0
+    min_completeness_pct: 10.0
+    severity_on_unit_mismatch: "WARNING"
+    severity_on_range_breach: "WARNING"
+    severity_on_completeness_breach: "WARNING"
+
+pipeline_behavior:
+  halt_on_critical_contract_breach: true
+  halt_on_schema_drift: true
+  quarantine_on_malformed_file: true
+  require_at_least_one_channel: true

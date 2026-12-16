@@ -1,0 +1,44 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# Caches & test outputs
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local data & runtime artifacts
+data/raw/
+data/staging/
+data/quarantine/
+data/dlis_etl.db
+data/outputs/*.parquet
+azure_function/local.settings.json
+azure_function/dlis_etl/
+azure_function/contracts/
+.env.azure
+
+# Local documents & media artifacts
+*.pdf
+media/
+scripts/*_videos.py
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

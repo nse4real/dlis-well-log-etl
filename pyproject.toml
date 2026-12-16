@@ -1,0 +1,64 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dlis-well-log-etl"
+version = "1.0.0"
+description = "Production-grade Azure Data Factory & Python (dlisio) ETL pipeline for North Sea DLIS wireline well logs with SCD Type 2, Data Contracts, Schema Drift Detection, and Quarantine Replay."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [
+  { name = "Senam Udoh", email = "31130451+nse4real@users.noreply.github.com" }
+]
+keywords = ["dlis", "dlisio", "well-logs", "petrophysics", "azure-data-factory", "azure-sql", "etl", "data-engineering", "oil-and-gas", "nsta"]
+dependencies = [
+  "dlisio>=1.0.0",
+  "pandas>=2.1.0",
+  "pyarrow>=14.0.0",
+  "pydantic>=2.5.0",
+  "pyyaml>=6.0.1",
+  "requests>=2.31.0",
+]
+
+[project.optional-dependencies]
+azure = [
+  "azure-functions>=1.18.0",
+  "azure-storage-file-datalake>=12.14.0",
+]
+dev = [
+  "pytest>=8.0.0",
+  "pytest-cov>=4.1.0",
+  "ruff>=0.4.0",
+  "mypy>=1.9.0",
+  "types-PyYAML>=6.0.12",
+  "types-requests>=2.31.0",
+]
+
+[project.scripts]
+dlis-etl = "dlis_etl.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra -q"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests", "azure_function", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
+mypy_path = "src"
